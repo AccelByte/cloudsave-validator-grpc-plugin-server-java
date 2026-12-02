@@ -16,6 +16,10 @@ repositories {
 	mavenCentral()
 }
 
+// Spring Boot manages the io.opentelemetry modules at its own, older version, which would leave
+// opentelemetry-api and opentelemetry-context at different versions. Keep them all at the API's.
+ext['opentelemetry.version'] = '1.65.0'
+
 dependencies {
 	implementation 'com.fasterxml.jackson.core:jackson-core:2.18.11'
 	implementation 'com.fasterxml.jackson.core:jackson-annotations:2.16.0'
@@ -27,7 +31,10 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-web:3.3.5'
 	implementation 'org.springframework.boot:spring-boot-starter-actuator:3.5.0'
 	implementation 'net.accelbyte.sdk:sdk:0.78.0'
-	implementation 'net.logstash.logback:logstash-logback-encoder:7.4'
+	implementation 'net.logstash.logback:logstash-logback-encoder:8.1'
+	// The OpenTelemetry API only: the javaagent provides the SDK and the exporter. Keep this at or
+	// below the API version the agent supports, or the newer calls become no-ops.
+	implementation 'io.opentelemetry:opentelemetry-api:1.65.0'
 	implementation 'com.squareup.okhttp3:okhttp:4.9.2'
 
 	annotationProcessor 'org.projectlombok:lombok:1.18.30'
@@ -37,6 +44,7 @@ dependencies {
 	// version matched with grpc-spring-boot https://github.com/LogNet/grpc-spring-boot-starter/blob/master/ReleaseNotes.md
 	testImplementation 'io.grpc:grpc-testing:1.58.0'
 	testImplementation 'org.springframework.boot:spring-boot-starter-test:3.3.5'
+	testImplementation 'io.opentelemetry:opentelemetry-sdk-testing:1.65.0'
 }
 
 bootJar {
@@ -47,17 +55,17 @@ bootRun {
 	if ( project.hasProperty('jvmArgs') ) {
 		jvmArgs = (project.jvmArgs.split("\\s+") as List)
 	} else {
-		def envName = System.getenv('OTEL_SERVICE_NAME')
-		def serviceName = envName 
-			? "extend-app-cv-${envName.trim().toLowerCase()}" 
-			: 'extend-app-cloudsave-validator'
-
+		// The agent reads the rest of its configuration (endpoint, protocol, resource) from the
+		// OTEL_* environment variables. Tracing stays off until OTEL_EXPORTER_OTLP_ENDPOINT is set.
 		jvmArgs = ['-javaagent:jars/aws-opentelemetry-agent.jar',
-				   "-Dotel.service.name=${serviceName}",
-		           '-Dotel.propagators=b3multi',
-				   '-Dotel.metrics.exporter=none',
-				   '-Dotel.traces.exporter=zipkin',
-				   '-Dspring.profiles.active=local'
+		           '-Dotel.service.name=' + (System.getenv('OTEL_SERVICE_NAME') ?: 'extend-app-cloudsave-validator'),
+		           '-Dotel.propagators=tracecontext,baggage,b3multi',
+		           '-Dotel.traces.sampler=parentbased_always_on',
+		           '-Dotel.traces.exporter=' + (System.getenv('OTEL_EXPORTER_OTLP_ENDPOINT') ? 'otlp' : 'none'),
+		           '-Dotel.exporter.otlp.protocol=' + (System.getenv('OTEL_EXPORTER_OTLP_PROTOCOL') ?: 'grpc'),
+		           '-Dotel.metrics.exporter=none',
+		           '-Dotel.logs.exporter=none',
+		           '-Dspring.profiles.active=local'
 		           ]
 	}
 }
