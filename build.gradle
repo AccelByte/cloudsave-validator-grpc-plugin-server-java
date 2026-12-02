@@ -26,10 +26,12 @@ dependencies {
 	implementation 'com.fasterxml.jackson.core:jackson-databind:2.18.11'
 	implementation 'org.hibernate.validator:hibernate-validator:8.0.0.Final'
 	implementation 'org.projectlombok:lombok:1.18.30'
-	implementation 'io.micrometer:micrometer-registry-prometheus:1.12.0'
-	implementation 'org.springframework.boot:spring-boot-starter:3.3.5'
-	implementation 'org.springframework.boot:spring-boot-starter-web:3.3.5'
-	implementation 'org.springframework.boot:spring-boot-starter-actuator:3.5.0'
+	// No versions on Spring Boot starters or Micrometer: the Spring Boot plugin's version manages
+	// them, so they always match each other.
+	implementation 'io.micrometer:micrometer-registry-prometheus'
+	implementation 'org.springframework.boot:spring-boot-starter'
+	implementation 'org.springframework.boot:spring-boot-starter-web'
+	implementation 'org.springframework.boot:spring-boot-starter-actuator'
 	implementation 'net.accelbyte.sdk:sdk:0.78.0'
 	implementation 'net.logstash.logback:logstash-logback-encoder:8.1'
 	// The OpenTelemetry API only: the javaagent provides the SDK and the exporter. Keep this at or
@@ -43,7 +45,7 @@ dependencies {
 
 	// version matched with grpc-spring-boot https://github.com/LogNet/grpc-spring-boot-starter/blob/master/ReleaseNotes.md
 	testImplementation 'io.grpc:grpc-testing:1.58.0'
-	testImplementation 'org.springframework.boot:spring-boot-starter-test:3.3.5'
+	testImplementation 'org.springframework.boot:spring-boot-starter-test'
 	testImplementation 'io.opentelemetry:opentelemetry-sdk-testing:1.65.0'
 }
 
