@@ -5,6 +5,7 @@ import io.grpc.health.v1.HealthGrpc;
 import lombok.extern.slf4j.Slf4j;
 import net.accelbyte.sdk.core.AccelByteSDK;
 import net.accelbyte.sdk.core.AccessTokenPayload;
+import net.accelbyte.cloudsave.validator.observability.Obs;
 import org.apache.logging.log4j.util.Strings;
 import org.lognet.springboot.grpc.GRpcGlobalInterceptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,36 +37,43 @@ public class AuthInterceptor implements ServerInterceptor {
     @Override
     public <ReqT, RespT> ServerCall.Listener<ReqT> interceptCall(ServerCall<ReqT, RespT> call, Metadata headers,
             ServerCallHandler<ReqT, RespT> next) {
-        if (enabled) {
-            if (Objects.equals(call.getMethodDescriptor().getServiceName(), HealthGrpc.SERVICE_NAME)) {
-                return next.startCall(call, headers); // skip validation if health check
-            }
+        if (!enabled || Objects.equals(call.getMethodDescriptor().getServiceName(), HealthGrpc.SERVICE_NAME)) {
+            return next.startCall(call, headers);
+        }
+
+        try {
             final String authHeader = headers.get(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER));
             if (authHeader == null) {
-                log.error("Auth header is null");
-                unAuthorizedCall(call, headers);
+                throw new Exception("Auth header is null");
             }
             final String[] authTypeToken = authHeader.split(" ");
             if (authTypeToken.length != 2) {
-                log.error("Auth header format is invalid");
-                unAuthorizedCall(call, headers);
+                throw new Exception("Invalid auth header format");
             }
-            final String authToken = authTypeToken[1];
-            final AccessTokenPayload tokenPayload = sdk.parseAccessToken(authToken, true);
+            final AccessTokenPayload tokenPayload = sdk.parseAccessToken(authTypeToken[1], true);
             if (tokenPayload == null) {
-                log.error("Auth token validation failed");
-                unAuthorizedCall(call, headers);
+                throw new Exception("Auth token validation failed");
             }
             if (Strings.isBlank(tokenPayload.getExtendNamespace())
-                || !Objects.equals(tokenPayload.getExtendNamespace(), namespace)) {
-                log.error("Invalid extend namespace");
-                unAuthorizedCall(call, headers);
+                    || !Objects.equals(tokenPayload.getExtendNamespace(), namespace)) {
+                throw new Exception("Invalid extend namespace");
             }
+        } catch (Exception e) {
+            // A rejected token is an expected outcome, not a fault in the app.
+            Obs.recordClientError(log, e, "call not authorized");
+            unAuthorizedCall(call, e);
+
+            // The call is closed: return a listener that ignores the request, so the service
+            // method never runs for an unauthorized call.
+            return new ServerCall.Listener<>() {};
         }
+
         return next.startCall(call, headers);
     }
 
-    private <ReqT, RespT> void unAuthorizedCall(ServerCall<ReqT, RespT> call, Metadata headers) {
-        call.close(Status.UNAUTHENTICATED.withDescription("Call not authorized"), headers);
+    private <ReqT, RespT> void unAuthorizedCall(ServerCall<ReqT, RespT> call, Exception e) {
+        // Empty trailers: the request headers carry the caller's token and must not be sent back.
+        String message = String.format("Call not authorized: [%s]", e.getLocalizedMessage());
+        call.close(Status.UNAUTHENTICATED.withDescription(message).withCause(e), new Metadata());
     }
 }
